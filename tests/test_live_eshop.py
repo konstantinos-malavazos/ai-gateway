@@ -90,6 +90,33 @@ async def test_live_gateway_text_answer_is_served_from_cache_on_reask() -> None:
     assert second["tier"] in ("exact", "semantic", "intent")
 
 
+async def test_live_eshop_two_turn_history_resolves_pronoun_to_the_right_order() -> None:
+    """T7 (D54-D56): a two-turn flow through the live eshop — "show me order 1111" resolves to
+    ``get_order_status(1111)``, then "cancel it" resolves to ``cancel_order(1111)`` using the
+    server-side transcript (D54) to resolve "it". Self-skips on model nondeterminism (F7):
+    assert by the tool's *effect* (the reply pattern / order id), not exact wording.
+    """
+    await _require_eshop()
+    async with httpx.AsyncClient(base_url=ESHOP_URL, timeout=60.0) as client:
+        first = await client.post("/chat", json={"message": "show me order 1111"})
+        if first.status_code != 200:
+            pytest.skip(f"gateway/model misfired this run: {first.status_code} {first.text[:200]}")
+        first_reply = first.json()["reply"]
+        if "1111" not in first_reply or "is" not in first_reply.lower():
+            pytest.skip(f"model didn't call get_order_status(1111) this run: {first_reply!r}")
+
+        second = await client.post("/chat", json={"message": "cancel it"})
+        if second.status_code != 200:
+            pytest.skip(f"gateway/model misfired: {second.status_code} {second.text[:200]}")
+        second_reply = second.json()["reply"]
+        if "cancel" not in second_reply.lower() or "1111" not in second_reply:
+            pytest.skip(f"model didn't resolve 'it' to cancel_order(1111): {second_reply!r}")
+
+        confirm = await client.get("/orders/1111")
+    # The named tool's effect: order 1111 is now cancelled, resolved from "it" via history.
+    assert confirm.json() == {"reply": "Order 1111 is cancelled."}
+
+
 async def test_live_eshop_executes_the_tool_against_the_store() -> None:
     """End to end: the eshop relays to the gateway, the real model acts, the order flips."""
     await _require_eshop()

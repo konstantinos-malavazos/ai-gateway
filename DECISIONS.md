@@ -266,3 +266,37 @@ Every scenario (exact / semantic / intent reuse-vs-refuse / action-never-cached 
 ### D53 — Backend model swapped to llama3.2:3b for tool support
 The live probe showed Ollama rejects tools on the old default: `gemma3:1b does not support tools`. `GATEWAY_BACKEND_MODEL` default changes to `llama3.2:3b`, which emits proper OpenAI `tool_calls` (verified live, `finish_reason: "tool_calls"`, `arguments` returned as a JSON string). This is the config-only swap the backend was designed for (D16). The **verifier** stays `gemma3:1b` (F5/D35: measured best-of-set; tool-incapability is irrelevant to its bare-float scoring job, and stronger general models false-served the dangerous direction).
 **Cost to reverse:** trivial — one env/default value.
+
+### D54 — Request keeps `prompt`; optional `history` carries prior turns
+Conversation support adds `history: list[Message] | None = None` to `ChatRequest` and
+`CompletionRequest`; `Message` is `{role, content}`. `prompt` remains "the thing being asked
+now" — which is exactly what all three cache tiers key on, unchanged. Only the backend's
+message assembly grows (D51's context door + history turns + prompt). Contract, documented
+not validated: history holds prior turns only and must never include the current prompt.
+One-turn callers are byte-identical to before.
+**Cost to reverse:** low — collapse `prompt`+`history` into a single `messages` list later
+if model-written replies (D49) ever force a structured transcript.
+
+### D55 — History roles are `user`/`assistant` only; system text has one door
+`Message.role` is `Literal["user", "assistant"]`. A system turn in history is rejected at
+the API boundary (422), never forwarded and never silently dropped — D51 built exactly one
+controlled door for system text (`context`, excluded from the cache key) and a system-capable
+history would be a second door around it. Assembly order is fixed: context → history → prompt,
+verbatim, no trimming. Rejecting loudly beats mutating silently (same family as D45's
+"never stored ⇒ never served": the invariant holds by shape).
+**Cost to reverse:** low — widening the role set later is one type change.
+
+### D56 — Requests carrying history are cache-ineligible, both directions
+If `history` is non-empty the pipeline skips all three lookups and all stores: straight to
+classify → route → live. A follow-up's meaning lives partly outside the prompt string
+("is it refundable?" — boots in one chat, a final-sale lamp in another), so no key built
+from surface text can certify a hit; the cache refuses what its key cannot capture. This is
+D45's move on the request side: D45 reads the reply (tool call ⇒ state-dependent ⇒ never
+cached), D56 reads the request (history ⇒ context-dependent ⇒ never cached). D45 remains
+the guard for history-free tool-call replies; for history-carrying requests D56 fires first
+and covers both directions. Known cost, accepted: hit rate decays for chatty apps that ask
+standalone FAQ questions mid-conversation. The honest fix is a context-dependence judge
+(intent-gate pattern, future slice) — not a pronoun heuristic, which would be the
+surface-proxy trap again.
+**Cost to reverse:** low — the guard only prevents writes, so removing it restores today's
+behavior with no data migration.

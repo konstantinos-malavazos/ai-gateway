@@ -77,6 +77,7 @@ async def chat(request: ChatRequest, pipeline: PipelineDep) -> ChatResponse:
             model=request.model,
             tools=request.tools,
             context=request.context,
+            history=request.history,
         )
     )
     return ChatResponse(

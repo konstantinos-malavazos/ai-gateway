@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from eshop import store
 from eshop.gateway_client import GatewayClient
+from gateway.domain.models import Message
 
 # Each tool maps to a store function of the same name; all take a single order_id (D48 single-call).
 _TOOL_DISPATCH: dict[str, Callable[[str], str]] = {
@@ -58,21 +59,33 @@ GatewayClientDep = Annotated[GatewayClient, Depends(get_gateway_client)]
 
 
 @router.post("/chat")
-async def chat(body: ChatMessage, gateway: GatewayClientDep) -> ChatReply:
-    """Relay to the gateway; execute a tool call against the store, else return the model's text."""
-    reply = await gateway.chat(body.message)
+async def chat(body: ChatMessage, request: Request, gateway: GatewayClientDep) -> ChatReply:
+    """Relay to the gateway with prior turns; execute a tool call, else return the model's text.
+
+    The transcript in ``app.state.history`` is read (prior turns only) and sent *before* the
+    current turn is appended — history must never include the message it's answering (D54).
+    """
+    history: list[Message] = request.app.state.history
+    reply = await gateway.chat(body.message, history=history)
 
     if reply.tool_call is not None:
         func = _TOOL_DISPATCH.get(reply.tool_call.name)
         if func is None:
-            return ChatReply(reply=f"Sorry — I don't know how to {reply.tool_call.name}.")
-        # The model controls the arguments dict, so read order_id defensively — never splat it.
-        order_id = reply.tool_call.arguments.get("order_id")
-        if not order_id or not isinstance(order_id, str):
-            return ChatReply(reply="Sorry — I couldn't read the order id.")
-        return ChatReply(reply=func(order_id))
+            reply_text = f"Sorry — I don't know how to {reply.tool_call.name}."
+        else:
+            # The model controls the arguments dict, so read order_id defensively — never splat it.
+            order_id = reply.tool_call.arguments.get("order_id")
+            if not order_id or not isinstance(order_id, str):
+                reply_text = "Sorry — I couldn't read the order id."
+            else:
+                reply_text = func(order_id)
+    else:
+        reply_text = reply.response
 
-    return ChatReply(reply=reply.response)
+    history.append(Message(role="user", content=body.message))
+    history.append(Message(role="assistant", content=reply_text))
+
+    return ChatReply(reply=reply_text)
 
 
 @router.get("/orders/{order_id}")
@@ -109,6 +122,9 @@ def create_app() -> FastAPI:
     """Build the eshop FastAPI app. Factory form keeps tests free to construct fresh apps."""
     app = FastAPI(title="eshop", version="0.1.0", lifespan=lifespan)
     app.include_router(router)
+    # The demo conversation transcript (D54) — set here, not lifespan, so ASGITransport tests
+    # (which skip the lifespan) still get a fresh list per app instance.
+    app.state.history = []
     return app
 
 

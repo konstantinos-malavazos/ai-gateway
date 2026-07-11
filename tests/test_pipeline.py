@@ -10,6 +10,7 @@ from gateway.domain.models import (
     CompletionRequest,
     Complexity,
     IntentCandidate,
+    Message,
     ServedCompletion,
     ToolCall,
 )
@@ -376,3 +377,125 @@ async def test_tool_call_reply_is_never_cached_and_always_reruns() -> None:
     # A second identical action hits the backend again — never served from cache.
     await pipeline.process(CompletionRequest(prompt="Cancel order #1111"))
     assert backend.calls == 2
+
+
+# ---------------------------------------------------------------------------
+# History guard (D56): a request carrying history is cache-ineligible, both directions
+# ---------------------------------------------------------------------------
+
+
+def _sample_history() -> list[Message]:
+    return [
+        Message(role="user", content="show order 1111"),
+        Message(role="assistant", content="It's shipped."),
+    ]
+
+
+async def test_history_request_bypasses_every_tier_but_backend_gets_full_context() -> None:
+    """T3 policy-domination: history skips every cache tier — the embedder is never fed a thing,
+    not the prompt and not the transcript — but the backend still receives the full request
+    (prompt, history, context) unchanged, so a follow-up like "cancel it" can resolve against its
+    history. Structural reading: deleting the D56 guard would route "cancel it" through the
+    semantic tier, which calls ``embeddings.embed("cancel it")`` (never the transcript) — that
+    would flip the ``embeddings.texts == []`` assertion red.
+    """
+    embeddings = FakeEmbeddingProvider()
+    repository = FakeCacheRepository(similarity=0.0)
+    backend = FakeModelBackend()
+    pipeline = _make_pipeline(embeddings, repository, backend)
+
+    history = _sample_history()
+    request = CompletionRequest(prompt="cancel it", context="FAQ", history=history)
+
+    result = await pipeline.process(request)
+
+    assert isinstance(result, ServedCompletion)
+    assert result.tier == CacheTier.LIVE
+    assert result.cached is False
+    assert backend.last_request is not None
+    assert backend.last_request.prompt == "cancel it"
+    assert backend.last_request.history == history
+    assert backend.last_request.context == "FAQ"
+    assert embeddings.texts == []  # the guard skips the embedder entirely (D56)
+
+
+async def test_history_request_is_never_served_from_cache_on_identical_prompt() -> None:
+    """T4 no-serve: seed the cache via a history-free request, then send the SAME prompt text
+    but carrying history — it must be served LIVE, not from cache, because its meaning may
+    differ ("is it refundable?" means something different depending on the prior turn)."""
+    embeddings = FakeEmbeddingProvider()
+    repository = FakeCacheRepository(similarity=0.99)  # would hit if a tier ran
+    backend = FakeModelBackend()
+    pipeline = _make_pipeline(embeddings, repository, backend, sem_similarity=0.99)
+    cache = CacheService(embeddings, repository, threshold=0.95)
+    await cache.store("is it refundable?", "Yes, within 30 days.", "fake")
+    backend.calls = 0
+
+    result = await pipeline.process(
+        CompletionRequest(prompt="is it refundable?", history=_sample_history())
+    )
+
+    assert result.cached is False
+    assert result.tier == CacheTier.LIVE
+    assert backend.calls == 1
+
+
+async def test_history_request_never_writes_to_either_store() -> None:
+    """T5 no-store: a history-carrying request's text reply is written to neither tier; a
+    history-free re-ask of the same prompt afterwards is still a miss — nothing leaked in."""
+    embeddings = FakeEmbeddingProvider()
+    repository = FakeCacheRepository(similarity=0.0)
+    backend = FakeModelBackend()
+    intent_repo = FakeIntentRepository()
+    pipeline = _make_pipeline(embeddings, repository, backend, intent_repo=intent_repo)
+
+    await pipeline.process(CompletionRequest(prompt="cancel it", history=_sample_history()))
+
+    assert repository.entries == []
+    assert intent_repo.entries == []
+
+    # A history-free re-ask of the same prompt is still a miss (nothing leaked into either store).
+    backend.calls = 0
+    result = await pipeline.process(CompletionRequest(prompt="cancel it"))
+    assert result.cached is False
+    assert backend.calls == 1
+
+
+async def test_history_request_with_tool_call_reply_threads_the_action_live() -> None:
+    """A history request whose reply is a tool call still surfaces the structured action, served
+    LIVE and cached in neither tier. Pins that the D56 guard threads ``tool_call`` through to the
+    ``ServedCompletion`` (pipeline.py's ``tool_call=completion.tool_call``); ``embeddings.texts ==
+    []`` keeps it guard-sensitive — deleting D56 would embed "cancel it" and flip it red."""
+    embeddings = FakeEmbeddingProvider()
+    repository = FakeCacheRepository(similarity=0.0)
+    intent_repo = FakeIntentRepository()
+    tool_call = ToolCall(name="cancel_order", arguments={"order_id": "1111"})
+    backend = FakeModelBackend(tool_call=tool_call)
+    pipeline = _make_pipeline(embeddings, repository, backend, intent_repo=intent_repo)
+
+    result = await pipeline.process(
+        CompletionRequest(prompt="cancel it", history=_sample_history())
+    )
+
+    assert result.tier == CacheTier.LIVE
+    assert result.cached is False
+    assert result.tool_call == tool_call  # the action threaded through the history branch
+    assert repository.entries == []
+    assert intent_repo.entries == []
+    assert embeddings.texts == []  # the guard skipped the cache entirely (D56)
+
+
+async def test_history_free_request_still_uses_tiers_and_stores() -> None:
+    """T6 positive control: the guard is history-gated only — a plain (history-free) request
+    still does lookups and stores exactly as before Slice 7. Confirms D56 didn't overreach."""
+    embeddings = FakeEmbeddingProvider()
+    repository = FakeCacheRepository(similarity=0.0)
+    backend = FakeModelBackend()
+    pipeline = _make_pipeline(embeddings, repository, backend)
+
+    result = await pipeline.process(CompletionRequest(prompt="Hello world"))
+
+    assert result.cached is False
+    assert result.tier == CacheTier.LIVE
+    assert backend.calls == 1
+    assert len(repository.entries) == 1

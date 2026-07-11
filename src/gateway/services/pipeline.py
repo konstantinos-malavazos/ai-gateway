@@ -60,6 +60,20 @@ class RequestPipeline:
     async def process(self, request: CompletionRequest) -> ServedCompletion:
         """Serve via exact → semantic → intent → (on miss) classify → route → backend → store."""
 
+        # --- History guard (D56): a multi-turn request depends on prior context, so its prompt
+        # alone is not a safe cache key. Skip every tier and every store; serve live. ---
+        if request.history:
+            complexity = await self._classifier.classify(request.prompt)
+            backend = self._router.select(complexity)
+            completion = await backend.complete(request)
+            return ServedCompletion(
+                text=completion.text,
+                model=completion.model,
+                cached=False,
+                tier=CacheTier.LIVE,
+                tool_call=completion.tool_call,
+            )
+
         # --- Tier 1: exact ---
         exact_hit = await self._cache.exact_lookup(request.prompt)
         if exact_hit is not None:

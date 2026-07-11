@@ -12,7 +12,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict
 
 from eshop.tools import FAQ, TOOL_MENU
-from gateway.domain.models import ToolCall
+from gateway.domain.models import Message, ToolCall
 
 
 class GatewayReply(BaseModel):
@@ -34,11 +34,14 @@ class GatewayClient:
     def __init__(self, client: httpx.AsyncClient) -> None:
         self._client = client
 
-    async def chat(self, message: str) -> GatewayReply:
-        """Send a user message (with the tool menu + FAQ) and return the parsed reply."""
-        response = await self._client.post(
-            "/v1/chat",
-            json={"prompt": message, "tools": TOOL_MENU, "context": FAQ},
-        )
+    async def chat(self, message: str, history: list[Message] | None = None) -> GatewayReply:
+        """Send a user message (with the tool menu + FAQ) and return the parsed reply.
+
+        ``history`` carries prior turns only (D54) — never the current ``message``.
+        """
+        payload: dict[str, object] = {"prompt": message, "tools": TOOL_MENU, "context": FAQ}
+        if history:
+            payload["history"] = [m.model_dump() for m in history]
+        response = await self._client.post("/v1/chat", json=payload)
         response.raise_for_status()
         return GatewayReply.model_validate(response.json())

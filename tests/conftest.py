@@ -51,9 +51,11 @@ class FakeEmbeddingProvider:
     def __init__(self, dim: int = 384) -> None:
         self._dim = dim
         self.calls = 0
+        self.texts: list[str] = []
 
     async def embed(self, text: str) -> Embedding:
         self.calls += 1
+        self.texts.append(text)
         return [0.0] * self._dim
 
 

@@ -17,7 +17,7 @@ from httpx import ASGITransport, AsyncClient
 from eshop import store
 from eshop.app import create_app, get_gateway_client
 from eshop.gateway_client import GatewayReply
-from gateway.domain.models import ToolCall
+from gateway.domain.models import Message, ToolCall
 
 ClientFactory = Callable[[GatewayReply], AsyncClient]
 
@@ -29,7 +29,7 @@ class FakeGatewayClient:
         self._reply = reply
         self.messages: list[str] = []
 
-    async def chat(self, message: str) -> GatewayReply:
+    async def chat(self, message: str, history: list[Message] | None = None) -> GatewayReply:
         self.messages.append(message)
         return self._reply
 

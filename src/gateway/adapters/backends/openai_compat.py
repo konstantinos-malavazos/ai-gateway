@@ -46,9 +46,13 @@ class OpenAICompatibleBackend:
         """
         model = request.model or self._model
         # Injected context (e.g. an FAQ) rides as a system message before the user prompt (D51).
+        # Prior turns (D54/D55) go between context and the current prompt, verbatim, in order —
+        # no trim/reorder/dedup.
         messages: list[dict[str, Any]] = []
         if request.context:
             messages.append({"role": "system", "content": request.context})
+        if request.history:
+            messages.extend({"role": m.role, "content": m.content} for m in request.history)
         messages.append({"role": "user", "content": request.prompt})
         payload: dict[str, Any] = {
             "model": model,

@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from gateway.domain.models import CacheTier, ToolCall
+from gateway.domain.models import CacheTier, Message, ToolCall
 
 
 class HealthResponse(BaseModel):
@@ -28,6 +28,9 @@ class ChatRequest(BaseModel):
     tools: list[dict[str, Any]] | None = None
     # Injected background text (e.g. an FAQ), sent as a system message; never a cache key (D51).
     context: str | None = None
+    # Prior turns only. MUST NOT include the current prompt. System text is not accepted here —
+    # use context.
+    history: list[Message] | None = None
 
 
 class ChatResponse(BaseModel):

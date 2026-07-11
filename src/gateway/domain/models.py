@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -36,6 +36,13 @@ class CacheTier(StrEnum):
     LIVE = "live"
 
 
+class Message(BaseModel):
+    """One prior conversation turn (D54) — role + content, mirroring the OpenAI chat shape."""
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class CompletionRequest(BaseModel):
     """A single inbound request to be served by a model backend."""
 
@@ -45,6 +52,9 @@ class CompletionRequest(BaseModel):
     tools: list[dict[str, Any]] | None = None
     # Injected background text (e.g. an FAQ), sent as a system message; never a cache key (D51).
     context: str | None = None
+    # Prior turns only. MUST NOT include the current prompt. System text is not accepted here —
+    # use context.
+    history: list[Message] | None = None
 
 
 class ToolCall(BaseModel):

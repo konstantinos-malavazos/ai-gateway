@@ -14,7 +14,7 @@ import pytest
 
 from gateway.adapters.backends.openai_compat import OpenAICompatibleBackend
 from gateway.domain.errors import BackendError
-from gateway.domain.models import CompletionRequest
+from gateway.domain.models import CompletionRequest, Message
 from gateway.domain.ports import ModelBackend
 
 
@@ -179,3 +179,49 @@ async def test_no_tools_means_no_tools_key_on_the_payload() -> None:
     await backend.complete(CompletionRequest(prompt="hi"))
 
     assert "tools" not in captured["body"]
+
+
+# --- Slice 7: conversation history assembly (D54/D55) ---
+
+
+async def test_no_history_messages_array_is_unchanged_two_elements() -> None:
+    """T2 back-compat: a history-free request assembles exactly [system, user] — the pre-Slice-7
+    shape, byte-identical for one-turn callers (D54)."""
+    captured: dict[str, Any] = {}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return _canned_response(body=_VALID_BODY)
+
+    backend = _make_backend(httpx.MockTransport(_handler))
+    await backend.complete(CompletionRequest(prompt="hi", context="FAQ blob"))
+
+    messages = captured["body"]["messages"]
+    assert messages == [
+        {"role": "system", "content": "FAQ blob"},
+        {"role": "user", "content": "hi"},
+    ]
+
+
+async def test_history_is_assembled_between_context_and_prompt_verbatim() -> None:
+    """T3 assembly (D55): fixed order context → history (verbatim, in order) → current prompt,
+    no trim/reorder/dedup."""
+    captured: dict[str, Any] = {}
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return _canned_response(body=_VALID_BODY)
+
+    backend = _make_backend(httpx.MockTransport(_handler))
+    history = [
+        Message(role="user", content="show order 1111"),
+        Message(role="assistant", content="It's shipped."),
+    ]
+    await backend.complete(CompletionRequest(prompt="cancel it", context="FAQ", history=history))
+
+    assert captured["body"]["messages"] == [
+        {"role": "system", "content": "FAQ"},
+        {"role": "user", "content": "show order 1111"},
+        {"role": "assistant", "content": "It's shipped."},
+        {"role": "user", "content": "cancel it"},
+    ]
