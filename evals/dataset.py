@@ -6,8 +6,8 @@ The set is deliberately adversarial — it is designed to stress the failure mod
 cosine-threshold baseline produces (see DECISIONS.md D30):
 
   SURFACE-CLOSE, ANSWER-DIFFERENT: The two prompts differ only by the parameter, so once it is
-  stripped they score 1.00 (labeled ~0.97 here, see F10). The cached answer is bound to that token → a cosine-only
-  baseline would false-serve; the gate must refuse.
+  stripped they score 1.00 (labeled ~0.97 here, see F10). The cached answer is bound to that token
+  → a cosine-only baseline would false-serve; the gate must refuse.
 
   SURFACE-DISTANT, ANSWER-SAME: The cached and new prompts are worded very differently, landing
   far below the 0.97 cosine threshold. But the cached answer is generic and fully answers the

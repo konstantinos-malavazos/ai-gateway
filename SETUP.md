@@ -27,7 +27,7 @@ Use the **standalone uv installer** (above), not `pip install uv` — installing
 ## Run it
 
 ```bash
-git clone https://github.com/ZhiKaanZhi/ai-gateway.git
+git clone https://github.com/konstantinos-malavazos/ai-gateway.git
 cd ai-gateway
 
 # 1. Start Postgres + pgvector (extension auto-enabled by db/init.sql)
