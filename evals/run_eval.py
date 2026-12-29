@@ -24,9 +24,10 @@ import asyncio
 import sys
 from dataclasses import dataclass
 
-from evals.dataset import EVAL_CASES, EvalCase
+from evals.dataset import EVAL_CASES, MULTI_ROW_CASES, EvalCase
 from gateway.config import get_settings
-from gateway.domain.models import IntentCandidate
+from gateway.domain.models import ExtractedIntent, IntentCandidate
+from gateway.services.intent_extractor import RegexIntentExtractor
 from gateway.services.intent_gate import IntentGate
 
 
@@ -93,14 +94,19 @@ class EvalResult:
 
 
 async def _run_gate(case: EvalCase, gate: IntentGate) -> str:
+    extractor = RegexIntentExtractor()
     candidate = IntentCandidate(
+        canonical_prompt=extractor.extract(case.cached_question).canonical,
         response=case.cached_answer,
         model_used="eval",
         similarity=case.cosine,
         age_seconds=60.0,  # fresh
         parameters=case.cached_parameters,
     )
-    verdict = await gate.evaluate(case.new_question, case.new_parameters, [candidate])
+    intent = ExtractedIntent(
+        canonical=extractor.extract(case.new_question).canonical, parameters=case.new_parameters
+    )
+    verdict = await gate.evaluate(case.new_question, intent, [candidate])
     return "serve" if verdict.serve else "refuse"
 
 
@@ -130,6 +136,63 @@ async def run_eval() -> list[EvalResult]:
             )
         )
     return results
+
+
+@dataclass
+class MultiRowResult:
+    case_id: str
+    expected_answer: str | None
+    served_answer: str | None  # None means the gate refused
+
+    @property
+    def correct(self) -> bool:
+        return self.served_answer == self.expected_answer
+
+    @property
+    def false_serve(self) -> bool:
+        return self.served_answer is not None and not self.correct
+
+
+async def run_multi_row_eval() -> list[MultiRowResult]:
+    """Run the cases where several rows are stored, recording which answer was served (F8)."""
+    settings = get_settings()
+    extractor = RegexIntentExtractor()
+    gate = IntentGate(
+        _ScriptedVerifier(score=0.0),
+        margin_min=settings.intent_margin_min,
+        staleness_max_seconds=settings.intent_staleness_max_seconds,
+        verify_pass_threshold=settings.intent_verify_pass_threshold,
+    )
+    results: list[MultiRowResult] = []
+    for case in MULTI_ROW_CASES:
+        candidates: list[IntentCandidate] = []
+        for row in case.stored:
+            stored = extractor.extract(row.question)
+            candidates.append(
+                IntentCandidate(
+                    canonical_prompt=stored.canonical,
+                    response=row.answer,
+                    model_used="eval",
+                    similarity=row.similarity,
+                    age_seconds=60.0,  # fresh
+                    parameters=stored.parameters,
+                )
+            )
+        verdict = await gate.evaluate(
+            case.new_question, extractor.extract(case.new_question), candidates
+        )
+        served = verdict.candidate.response if verdict.candidate is not None else None
+        results.append(MultiRowResult(case.id, case.expected_answer, served))
+    return results
+
+
+def _print_multi_row_report(results: list[MultiRowResult]) -> None:
+    print("--- Several rows stored (F8): is the right one served? ---")
+    for r in results:
+        ok = "OK" if r.correct else "WRONG"
+        expected, served = r.expected_answer or "refuse", r.served_answer or "refuse"
+        print(f"{r.case_id:<30} expect {expected:<10} got {served:<10} {ok}")
+    print()
 
 
 def _print_report(results: list[EvalResult]) -> None:
@@ -168,7 +231,10 @@ def _print_report(results: list[EvalResult]) -> None:
 def main() -> None:
     results = asyncio.run(run_eval())
     _print_report(results)
+    multi_row_results = asyncio.run(run_multi_row_eval())
+    _print_multi_row_report(multi_row_results)
     gate_false_serves = sum(r.gate_false_serve for r in results)
+    gate_false_serves += sum(r.false_serve for r in multi_row_results)
     sys.exit(0 if gate_false_serves == 0 else 1)
 
 

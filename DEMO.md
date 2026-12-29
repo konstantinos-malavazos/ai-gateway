@@ -77,8 +77,8 @@ ask "Translate 'goodbye' to Spanish"    # from: live   <- the important one
 > 'hello' again, it reuses the answer. For 'goodbye' it finds the same match, sees that the value
 > changed, and refuses to reuse 'Hola'. Matching alone would have said 'Hola'."
 
-Keep this order. Asking for "hello" again after "goodbye" goes to the model, which is a known limit
-(`FAILURES.md` F8).
+Asking for "hello" once more now comes from the intent tier again: both answers are stored, and the
+gateway picks the one for "hello".
 
 ### 4. An action always runs (40 seconds)
 

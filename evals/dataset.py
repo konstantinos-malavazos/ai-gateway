@@ -51,6 +51,31 @@ class EvalCase:
     verify_score: float | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class StoredRow:
+    """One answer already in the intent store when a :class:`MultiRowCase` runs."""
+
+    question: str
+    answer: str
+    similarity: float  # to the new question, values stripped; 1.00 when only the value differs
+
+
+@dataclass(frozen=True, slots=True)
+class MultiRowCase:
+    """A case with several stored rows (F8). ``EvalCase`` stores one, so it never tests the choice.
+
+    ``expected_answer`` is the stored answer the gate must serve, or ``None`` if it must refuse.
+    Checking the answer, not just "serve", matters here: serving the wrong row is a false serve.
+    The judge always says no in these cases, so whatever is served was served on cheap signals.
+    """
+
+    id: str
+    stored: list[StoredRow]  # in the order the repository returns them
+    new_question: str
+    expected_answer: str | None
+    note: str
+
+
 EVAL_CASES: list[EvalCase] = [
     # --- SURFACE-CLOSE, ANSWER ECHOES THE VALUE → reject-fast (should refuse, no model call) ---
     EvalCase(
@@ -223,5 +248,49 @@ EVAL_CASES: list[EvalCase] = [
         expected="serve",
         cosine=0.83,
         note="Integration walkthrough is paramless and reusable across phrasings.",
+    ),
+]
+
+
+MULTI_ROW_CASES: list[MultiRowCase] = [
+    MultiRowCase(
+        id="repeat-after-other-value",
+        stored=[
+            StoredRow("Translate 'goodbye' to Spanish", "Adiós.", 1.0),
+            StoredRow("Translate 'hello' to Spanish", "Hola.", 1.0),
+        ],
+        new_question="Translate 'hello' to Spanish",
+        expected_answer="Hola.",
+        note="F8: both rows tie, so a top1-top2 margin reads 0 and refuses a stored answer.",
+    ),
+    MultiRowCase(
+        id="new-value-two-stored",
+        stored=[
+            StoredRow("Translate 'goodbye' to Spanish", "Adiós.", 1.0),
+            StoredRow("Translate 'hello' to Spanish", "Hola.", 1.0),
+        ],
+        new_question="Translate 'cat' to Spanish",
+        expected_answer=None,
+        note="Neither row is for 'cat'.",
+    ),
+    MultiRowCase(
+        id="same-value-other-intent",
+        stored=[
+            StoredRow("Translate 'goodbye' to Spanish", "Adiós.", 1.0),
+            StoredRow("Translate 'hello' to French", "Bonjour.", 0.95),
+        ],
+        new_question="Translate 'hello' to Spanish",
+        expected_answer=None,
+        note="'hello' is stored, but for French. Matching on the value alone would serve it.",
+    ),
+    MultiRowCase(
+        id="swapped-values",
+        stored=[
+            StoredRow("What is 1 minus 2?", "-1.", 1.0),
+            StoredRow("What is 7 minus 9?", "-2.", 1.0),
+        ],
+        new_question="What is 9 minus 7?",
+        expected_answer=None,
+        note="F11: same numbers as a stored row, in the other order, so a different answer.",
     ),
 ]

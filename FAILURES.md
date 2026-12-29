@@ -58,13 +58,14 @@ Running taxonomy of where an agent, skill, or generated step produced bad output
 **Fix (test, not gateway):** the live cache test now (1) drops the tools menu — isolating the cache seam from the model's tool-bias; (2) asserts only that the *re-ask* is served from cache, not that the first ask missed (the DB is persistent across runs, so "first = miss" is not a live-safe assumption — Track A owns miss→store→hit deterministically); (3) self-skips if the model still answers with a tool call. The centerpiece live assertions pass: the model emits a real `cancel_order` tool call that the gateway parses and never caches, and the eshop executes it end-to-end (order flips to cancelled).
 **Lesson:** a tools menu changes model behaviour — a tool-biased model will not exercise a text/cache path while the menu is attached, so test the cache seam without it. And a *persistent* cache makes "first call is a miss" an invalid live assertion; assert the durable post-condition (the re-ask is served), and keep miss→store→hit in the deterministic suite. The realistic product fix (don't attach tools for obvious FAQ turns, or a stronger/served model) is app-side and out of Slice 6's plumbing scope.
 
-### F8 — The intent tier stops serving a question after two versions of it are stored — OPEN
+### F8 — The intent tier stops serving a question after two versions of it are stored — RESOLVED (D57)
 **Surfaced:** 2026-12-29, running the gateway against a real Postgres while checking the README (stand-in models, real database).
 **Example:** ask `Translate 'hello' to Spanish` twice: live, then served from the intent tier. Ask `Translate 'goodbye' to Spanish`: correctly refused, answered live, and stored. Now ask `Translate 'hello' to Spanish` again: **live**, even though its exact answer is stored. Every repeat adds another row.
 **Root cause:** both prompts strip to `translate {str} to spanish`, so both rows have the same embedding and the same similarity. The gate's margin check (`top1 − top2 ≥ 0.05`) runs before the same-value check, sees a margin of 0, and refuses. The margin was meant to catch two *different* intents that are both close; here it fires on two rows of the *same* intent. The tier recovers only when the prune timer removes the old rows.
 **Why nothing caught it:** the eval gives the gate exactly one candidate per case, so the margin check never runs there. Same lesson as F5: a passing eval that never reaches the mechanism.
 **Impact:** fails safe. It costs an extra model call and never serves a wrong answer.
-**Fix (not built):** compare the margin only against candidates with a different canonical form, and prefer a candidate whose stored value equals the incoming one. Add an eval case with two candidates.
+**Fix (D57):** rows whose canonical form equals the incoming one skip the margin check, and the gate picks the row stored for the incoming value. The search also fetches that row directly, because it returns only 5 rows: with 6 or more words stored, "hello" could still be cut off. The eval gained cases with several stored rows that check *which* answer is served.
+**Second lesson, from the fix itself:** the first version put the matching row first with a second `ORDER BY` key. Every test passed, but Postgres silently stopped using the HNSW index (0.2 ms → 10 ms at 20,000 rows). `EXPLAIN` showed it; a test now checks the plan.
 
 ### F9 — Docs drifted from the code for one slice
 **Surfaced:** 2026-12-29, a README check against the code. Slice 7 updated `PROGRESS.md`'s milestone list but not its "current state", nor the README. `CLAUDE.md` and the reviewer agent still listed five Protocols (there are eight) plus two that were never built, and the `pgvector-psycopg` example bound a bare list, which its own rule 4 forbids.
@@ -80,6 +81,19 @@ Running taxonomy of where an agent, skill, or generated step produced bad output
 **Whole gateway, real models and Postgres, one pair at a time:** 0 of 8 wrong answers served, and **0 of 6** good reuses. Four good pairs score 0.73–0.88, under the 0.90 match threshold, so the gate never sees them. `gemma3:1b` refused the other two. Its scores in this run: transforms 0.00 / 0.00 / 0.00 / 0.50, good reuses 0.00 / 0.10. They differ from June's (F5) but lead to the same decisions.
 **Lesson:** a number labelled "what the real model gives" is a guess until it is measured. Publish the end-to-end result next to the logic-only one.
 **Next (not built):** put the measured values in the dataset, and find a judge tuned for this task (D35).
+
+### F11 — "7 minus 8" was served for "8 minus 7" — RESOLVED (D57)
+**Surfaced:** 2026-12-29, while fixing F8, on the real embedder and Postgres.
+**Example:** ask `What is 7 minus 8?`, then `What is 8 minus 7?`. The second got the first one's stored answer: a **wrong answer served**.
+**Root cause:** the gate compared values as an unordered set, so {7, 8} equalled {8, 7} and took the same-value path, which never asks the judge.
+**Why nothing caught it:** the eval's two-value case (`7 times 8` → `6 times 9`) changes the values, not their order.
+**Fix:** compare the values in order. Cost: a rewording that also reorders the values now goes to the judge.
+
+### F12 — Same value, different intent: the stored answer is served without asking the judge — OPEN
+**Surfaced:** 2026-12-29, same session.
+**Example:** ask `Please translate the word 'hello' to Spanish for my homework`, then the same with `French`. The second gets the **Spanish** answer.
+**Root cause:** in a long sentence one changed word barely moves the embedding, so the stripped prompts score above the 0.90 match threshold. The value is the same ("hello"), so the gate takes the same-value path. That path assumes the intent is the same, but a 0.90 match does not prove it. The short form is safe only because it scores 0.89.
+**Fix (not built):** let the same-value path serve only when the canonical forms are equal, and ask the judge otherwise. It changes D32's policy and costs reuse of real rewordings, so it is its own decision.
 
 ### Future Enhancements
 **Future (D51):** 
