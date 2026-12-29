@@ -89,11 +89,19 @@ Running taxonomy of where an agent, skill, or generated step produced bad output
 **Why nothing caught it:** the eval's two-value case (`7 times 8` → `6 times 9`) changes the values, not their order.
 **Fix:** compare the values in order. Cost: a rewording that also reorders the values now goes to the judge.
 
-### F12 — Same value, different intent: the stored answer is served without asking the judge — OPEN
+### F12 — Same value, different intent: the stored answer is served without asking the judge — RESOLVED (D58)
 **Surfaced:** 2026-12-29, same session.
 **Example:** ask `Please translate the word 'hello' to Spanish for my homework`, then the same with `French`. The second gets the **Spanish** answer.
 **Root cause:** in a long sentence one changed word barely moves the embedding, so the stripped prompts score above the 0.90 match threshold. The value is the same ("hello"), so the gate takes the same-value path. That path assumes the intent is the same, but a 0.90 match does not prove it. The short form is safe only because it scores 0.89.
-**Fix (not built):** let the same-value path serve only when the canonical forms are equal, and ask the judge otherwise. It changes D32's policy and costs reuse of real rewordings, so it is its own decision.
+**Fix (D58):** the same-value path serves only when the canonical forms are equal, and asks the judge otherwise.
+**Checked with the real judge** (`gemma3:1b`, pass mark 0.80): it refuses all 6 wrong reuses tried (French, German, Spanish; scores 0.00–0.10). It also refuses all 3 good rewordings tried (`Translate 'hello' into Spanish` → "Hola." scores 0.00). So the wrong answer is gone, and with this judge so is reuse across rewordings. Same weakness as F10.
+
+### F13 — The semantic tier serves "enable" for "disable" — OPEN
+**Surfaced:** 2026-12-29, checking whether F12 also exists one tier up. Real embedder and Postgres.
+**Example:** ask `How do I enable dark mode in the settings page of the mobile app?`, then the same with `disable`. The second gets the **enable** answer.
+**Root cause:** the same as F12. One changed word barely moves a long sentence: the pair scores 0.98, above the semantic tier's 0.95. That tier has no gate at all; similarity is its only check.
+**Why nothing caught it:** the eval tests the intent gate only.
+**Fix (not built):** a stricter threshold can't work alone, since 0.98 is also where harmless rewordings score. The options are a judge on semantic hits (slower, and today's judge refuses good ones too) or a cheap check on the words that differ. Needs its own decision.
 
 ### Future Enhancements
 **Future (D51):** 

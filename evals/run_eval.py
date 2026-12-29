@@ -154,7 +154,7 @@ class MultiRowResult:
 
 
 async def run_multi_row_eval() -> list[MultiRowResult]:
-    """Run the cases where several rows are stored, recording which answer was served (F8)."""
+    """Run ``MULTI_ROW_CASES``, recording which stored answer was served (F8)."""
     settings = get_settings()
     extractor = RegexIntentExtractor()
     gate = IntentGate(
@@ -187,7 +187,7 @@ async def run_multi_row_eval() -> list[MultiRowResult]:
 
 
 def _print_multi_row_report(results: list[MultiRowResult]) -> None:
-    print("--- Several rows stored (F8): is the right one served? ---")
+    print("--- Is the right stored answer served, or none? (F8, F11, F12) ---")
     for r in results:
         ok = "OK" if r.correct else "WRONG"
         expected, served = r.expected_answer or "refuse", r.served_answer or "refuse"

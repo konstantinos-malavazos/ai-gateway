@@ -3,8 +3,8 @@
 The gate is a service (not a port — it orchestrates seams, like the pipeline and cache service,
 per D29). It takes the ranked candidates from ``IntentRepository.search`` plus the incoming
 request's extracted parameters, applies cheap signals, and calls the ``Verifier`` only when the
-cached candidate was built for a *different parameter value* than the incoming request — the
-**value-mismatch** trigger (D32). The verifier is no longer gated on a confidence band; that band
+cached candidate was built for a *different parameter value* (D32) or for *different wording* (D58)
+than the incoming request. The verifier is no longer gated on a confidence band; that band
 was structurally unreachable for a clean fresh match and orthogonal to binding (D33).
 
 The two load-bearing distinctions (from GLOSSARY.md):
@@ -43,8 +43,9 @@ class IntentGate:
     """Serve/refuse verdict from cheap signals + value-mismatch verification (D32).
 
     Cheap refusals (no candidates, stale, low margin) and cheap serves (value-independent or
-    same-value cached answer) never touch the model. Only a value change with a non-echoing answer
-    — a possible transform that no surface test can detect — consults the ``Verifier``.
+    same-value answer in the same wording) never touch the model. The ``Verifier`` is consulted for
+    a value change with a non-echoing answer (a possible transform that no surface test can detect)
+    and for the same value in other wording (possibly a different question, D58).
     """
 
     def __init__(
@@ -101,15 +102,20 @@ class IntentGate:
         if not cached_params:
             # Value-independent: the cached answer never used a parameter → reusable across values.
             return GateVerdict(serve=True, candidate=best)
-        if cached_params == new_params:
-            # Same value: the answer was generated for this exact input → safe to serve.
+        same_value = cached_params == new_params
+        if same_value and same_intent:
+            # Same intent, same value: the answer was generated for this exact question → safe.
             return GateVerdict(serve=True, candidate=best)
 
+        # Same value but other wording: a rewording, or a different question that is merely close
+        # ("'hello' to Spanish" vs "'hello' to French", F12). Similarity can't tell, so ask the
+        # Verifier (D58). An echo says nothing here, because the echoed value is the incoming one.
+        #
         # Value changed. If the answer echoes a cached (old) value it is bound → reject-fast
         # cheaply, with no model call. Absence of an echo is *not* evidence of independence (it may
         # be a transform, e.g. "Translate 'hello'" → "Hola." reused for "goodbye"), so we ask the
         # Verifier — the only thing that can judge value-dependence a surface test cannot see.
-        if _answer_echoes_param(best):
+        if not same_value and _answer_echoes_param(best):
             return GateVerdict(serve=False)
 
         verify_score = await self._verifier.verify(question, best.response)
