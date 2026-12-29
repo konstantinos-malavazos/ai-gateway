@@ -32,7 +32,7 @@ router = APIRouter()
 
 
 class ChatMessage(BaseModel):
-    """A single user message into the eshop's chat box (D50: one message, no history)."""
+    """A single user message into the eshop's chat box (the app adds prior turns itself, D54)."""
 
     message: str
 

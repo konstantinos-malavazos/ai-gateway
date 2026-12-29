@@ -2,7 +2,7 @@
 
 A module-level dict stands in for a database — demo-only, no persistence (a real DB is OUT of
 this slice). Each tool returns a fixed, templated confirmation string itself (D49): no second
-model call, and deliberately no "Anything else?" tail (there is no conversation memory yet, D50).
+model call, and deliberately no "Anything else?" tail (D49).
 """
 
 from __future__ import annotations

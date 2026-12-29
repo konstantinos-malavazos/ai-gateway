@@ -1,7 +1,7 @@
 """Model-backed Verifier — implements :class:`Verifier`.
 
 Asks a cheap model point-blank: "does this cached answer actually answer this question?"
-Returns a score in [0, 1]; the **gate** owns the pass cutoff (D26 / D29) so the verify band
+Returns a score in [0, 1]; the **gate** owns the pass cutoff (D26 / D29) so the cutoff
 is calibrated from the eval set (D30) and not buried in this adapter.
 
 ``httpx`` is confined to this adapter — it never escapes into services (same discipline as

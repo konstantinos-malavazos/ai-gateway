@@ -71,7 +71,7 @@ class Settings(BaseSettings):
     backend_api_key: SecretStr = SecretStr("")
     backend_timeout: float = 30.0
 
-    # --- Verifier model (cheap model used by the intent gate's borderline verify step) ---
+    # --- Verifier model (cheap model used by the intent gate on a value mismatch, D32) ---
     # Defaults to the same backend — a separate cheaper model can be configured independently.
     verifier_base_url: str = "http://localhost:11434/v1"
     verifier_model: str = "gemma3:1b"

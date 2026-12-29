@@ -1,7 +1,7 @@
 """A dumb console chat client for the eshop — ``python -m eshop.cli`` (demo toy, untested).
 
-Read a line, POST it to the eshop's ``/chat``, print the reply, repeat until ``quit``. No state, no
-history, no logic: all brains stay in the gateway and the app (D50). The eshop URL comes from
+Read a line, POST it to the eshop's ``/chat``, print the reply, repeat until ``quit``. No state and
+no logic here: the eshop app keeps the conversation history (D54). The eshop URL comes from
 ``ESHOP_URL`` (default ``http://localhost:8001``).
 """
 

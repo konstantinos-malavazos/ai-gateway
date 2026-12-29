@@ -58,6 +58,29 @@ Running taxonomy of where an agent, skill, or generated step produced bad output
 **Fix (test, not gateway):** the live cache test now (1) drops the tools menu — isolating the cache seam from the model's tool-bias; (2) asserts only that the *re-ask* is served from cache, not that the first ask missed (the DB is persistent across runs, so "first = miss" is not a live-safe assumption — Track A owns miss→store→hit deterministically); (3) self-skips if the model still answers with a tool call. The centerpiece live assertions pass: the model emits a real `cancel_order` tool call that the gateway parses and never caches, and the eshop executes it end-to-end (order flips to cancelled).
 **Lesson:** a tools menu changes model behaviour — a tool-biased model will not exercise a text/cache path while the menu is attached, so test the cache seam without it. And a *persistent* cache makes "first call is a miss" an invalid live assertion; assert the durable post-condition (the re-ask is served), and keep miss→store→hit in the deterministic suite. The realistic product fix (don't attach tools for obvious FAQ turns, or a stronger/served model) is app-side and out of Slice 6's plumbing scope.
 
+### F8 — The intent tier stops serving a question after two versions of it are stored — OPEN
+**Surfaced:** 2026-12-29, running the gateway against a real Postgres while checking the README (stand-in models, real database).
+**Example:** ask `Translate 'hello' to Spanish` twice: live, then served from the intent tier. Ask `Translate 'goodbye' to Spanish`: correctly refused, answered live, and stored. Now ask `Translate 'hello' to Spanish` again: **live**, even though its exact answer is stored. Every repeat adds another row.
+**Root cause:** both prompts strip to `translate {str} to spanish`, so both rows have the same embedding and the same similarity. The gate's margin check (`top1 − top2 ≥ 0.05`) runs before the same-value check, sees a margin of 0, and refuses. The margin was meant to catch two *different* intents that are both close; here it fires on two rows of the *same* intent. The tier recovers only when the prune timer removes the old rows.
+**Why nothing caught it:** the eval gives the gate exactly one candidate per case, so the margin check never runs there. Same lesson as F5: a passing eval that never reaches the mechanism.
+**Impact:** fails safe. It costs an extra model call and never serves a wrong answer.
+**Fix (not built):** compare the margin only against candidates with a different canonical form, and prefer a candidate whose stored value equals the incoming one. Add an eval case with two candidates.
+
+### F9 — Docs drifted from the code for one slice
+**Surfaced:** 2026-12-29, a README check against the code. Slice 7 updated `PROGRESS.md`'s milestone list but not its "current state", nor the README. `CLAUDE.md` and the reviewer agent still listed five Protocols (there are eight) plus two that were never built, and the `pgvector-psycopg` example bound a bare list, which its own rule 4 forbids.
+**Root cause:** nothing in the slice workflow requires the README, `CLAUDE.md` and `.claude/` to change with the code. The README also claimed the eshop's repeat questions come from the cache, which stopped being true when D56 made requests with history skip it.
+**Fix:** corrected against the code. **Lesson:** when a slice changes behaviour, re-run the README's own examples, not only the tests.
+
+### F10 — The eval's labelled similarities were never checked against the real embedder
+**Surfaced:** 2026-12-29, measuring all 14 eval cases with `bge-small-en-v1.5` while testing the demo script.
+**What was wrong:** the dataset labels the 8 "must refuse" pairs 0.97–0.98 and says to confirm against a live embedder. Nobody had. Measured:
+- Values stripped (what the intent tier compares): **1.00** for all 8. The headline "similarity alone serves 8 wrong answers" holds for intent matches.
+- Whole prompt (what an ordinary semantic cache compares): **0.58–0.96**. At 0.97 it would wrongly serve **none**, and at our 0.95 one (`account-balance-1`, 0.958). So "any semantic cache gets these wrong" would be an overclaim.
+- The stronger argument: the safe `return-policy-order` pair scores 0.912, below the unsafe `account-balance-1` at 0.958. No whole-prompt threshold separates them.
+**Whole gateway, real models and Postgres, one pair at a time:** 0 of 8 wrong answers served, and **0 of 6** good reuses. Four good pairs score 0.73–0.88, under the 0.90 match threshold, so the gate never sees them. `gemma3:1b` refused the other two. Its scores in this run: transforms 0.00 / 0.00 / 0.00 / 0.50, good reuses 0.00 / 0.10. They differ from June's (F5) but lead to the same decisions.
+**Lesson:** a number labelled "what the real model gives" is a guess until it is measured. Publish the end-to-end result next to the logic-only one.
+**Next (not built):** put the measured values in the dataset, and find a judge tuned for this task (D35).
+
 ### Future Enhancements
 **Future (D51):** 
 FAQ/policy context is fed as plain text for now. Real version = RAG — app retrieves relevant context from its own DB/file/vector store and fills the context field. App-side feature, gateway unchanged (the context seam already exists). Parked, not forgotten.

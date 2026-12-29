@@ -20,17 +20,18 @@ Use the **standalone uv installer** (above), not `pip install uv` — installing
 
 - **No local PostgreSQL**, and **no compiling pgvector** (`make install`) — it's in the Docker image.
 - **No pyenv / poetry / pip / virtualenv juggling** — `uv` replaces all of them.
-- **No PyTorch / CUDA** — embeddings use `fastembed` (ONNX, CPU). The model (~90 MB for MiniLM) downloads automatically on first run, so the first start needs network access.
+- **No PyTorch / CUDA** — embeddings use `fastembed` (ONNX, CPU). The model (`bge-small-en-v1.5`, about 67 MB) downloads automatically on first run, so the first start needs network access.
 
 ---
 
 ## Run it
 
 ```bash
-git clone <repo-url> ai-gateway && cd ai-gateway
+git clone https://github.com/konstantinos-malavazos/ai-gateway.git
+cd ai-gateway
 
 # 1. Start Postgres + pgvector (extension auto-enabled by db/init.sql)
-docker compose up -d db
+docker compose up -d --wait db
 
 # 2. Install Python + all dependencies from the lockfile
 uv sync            # uv reads .python-version, fetches that Python, installs deps
@@ -42,7 +43,18 @@ uv run python -m gateway          # the run entrypoint (see Windows note below)
 
 > Run the app with `python -m gateway`, not `uvicorn gateway.main:app`, on **Windows**: the launcher forces a selector event loop, which psycopg async requires there (see Notes). On macOS/Linux `uvicorn gateway.main:app --reload` also works.
 
-That's the entire end-user path. `uv sync` is reproducible across machines because of `uv.lock`.
+That is enough for the tests, `/health` and `/cache/*`. `POST /v1/chat` and the eshop also need a model. The free default is [Ollama](https://ollama.com/download):
+
+```bash
+ollama pull llama3.2:3b         # answers and picks tools (about 2 GB)
+ollama pull gemma3:1b           # the intent gate's verifier (about 0.8 GB)
+
+uv run python -m gateway                    # terminal 1, port 8000
+uv run uvicorn eshop.app:app --port 8001    # terminal 2, port 8001
+uv run python -m eshop.cli                  # terminal 3, chat with the shop
+```
+
+[`DEMO.md`](DEMO.md) walks through what to type and what you should see. `uv sync` is reproducible across machines because of `uv.lock`.
 
 ---
 
@@ -68,7 +80,7 @@ uv add --dev ruff mypy pytest pytest-asyncio
 | `pydantic`, `pydantic-settings` | typed request/response/domain models + config from env |
 | `psycopg[binary,pool]` | Postgres driver (psycopg 3) + async connection pool |
 | `pgvector` | registers the `vector` type with psycopg so vectors round-trip |
-| `fastembed` | local ONNX embeddings (all-MiniLM-L6-v2 / bge-small, 384-dim) |
+| `fastembed` | local ONNX embeddings (bge-small-en-v1.5, 384-dim) |
 | `ruff` | lint + format |
 | `mypy` | strict type checking — the "compiler" / maintainability backbone |
 | `pytest`, `pytest-asyncio` | tests, incl. async |

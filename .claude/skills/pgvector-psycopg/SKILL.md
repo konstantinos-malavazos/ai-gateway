@@ -44,6 +44,7 @@ This is the small set of things that are easy to get wrong and silently break ve
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from psycopg_pool import AsyncConnectionPool
+from pgvector import Vector
 from pgvector.psycopg import register_vector_async
 
 async def _configure(conn):
@@ -69,7 +70,8 @@ async def find_nearest(query_vec: list[float], threshold: float):
     """
     async with pool.connection() as conn:
         async with conn.cursor() as cur:
-            await cur.execute(sql, (query_vec, query_vec))
+            query = Vector(query_vec)  # a bare list does not bind (rule 4)
+            await cur.execute(sql, (query, query))
             row = await cur.fetchone()
     if row is None or row[3] < threshold:
         return None          # miss

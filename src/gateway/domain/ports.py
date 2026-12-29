@@ -118,7 +118,7 @@ class IntentRepository(Protocol):
 class Verifier(Protocol):
     """Judges whether a cached answer is correct for a new question.
 
-    Returns a score in ``[0, 1]``; the **gate** owns the pass cutoff (D26) so the verify band
+    Returns a score in ``[0, 1]``; the **gate** owns the pass cutoff (D26) so the cutoff
     is calibrated from the eval set (D30) and not hidden inside the adapter. A rules engine
     could implement this seam instead of a model.
     """

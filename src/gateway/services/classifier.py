@@ -1,7 +1,7 @@
 """Complexity classification — a concrete :class:`ComplexityClassifier`.
 
 A heuristic (length / keyword) classifier is the planned default; a model-backed one can replace
-it behind the same port. Stub only in the harness slice.
+it behind the same port. Today it is a stub: every prompt is ``SIMPLE`` (D18).
 """
 
 from __future__ import annotations

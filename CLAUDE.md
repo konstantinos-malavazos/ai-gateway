@@ -24,12 +24,14 @@ src/gateway/
   config.py      # Pydantic Settings
   api/           # routes.py (thin handlers) + schemas.py (Pydantic = the API contract)
   domain/        # models.py + ports.py (the Protocols)
-  services/      # orchestration: pipeline.py, cache_service.py, classifier.py, router.py
-  adapters/      # concrete impls: embeddings.py (fastembed), repository.py (psycopg/pgvector), backends/
+  services/      # orchestration: pipeline.py, cache_service.py, intent_extractor.py, intent_gate.py,
+                 #   prune_timer.py, classifier.py, router.py
+  adapters/      # concrete impls: embeddings.py (fastembed), repository.py + intent_repository.py
+                 #   (psycopg/pgvector), verifier.py, backends/
 tests/           # conftest.py provides fakes implementing the Protocols
 ```
 
-**Protocols live only at real swap seams** (don't create one per class): `EmbeddingProvider`, `CacheRepository`, `ModelBackend`, `ModelRouter`, `ComplexityClassifier`. `BillingService` / `QualityChecker` are Protocols with NoOp defaults.
+**Protocols live only at real swap seams** (don't create one per class): `EmbeddingProvider`, `CacheRepository`, `ModelBackend`, `ModelRouter`, `ComplexityClassifier`, `IntentExtractor`, `IntentRepository`, `Verifier` (eight, all in `domain/ports.py`; D7, D29). `BillingService` / `QualityChecker` do not exist: they are deferred until a service needs them (D7).
 
 ## Do NOT write C# in Python (the tells that turn this into a negative signal)
 
@@ -49,7 +51,7 @@ tests/           # conftest.py provides fakes implementing the Protocols
 
 - **CORE (build):** semantic cache (embeddings + pgvector + `lookup`/`store`); request-pipeline skeleton (steps may be stubs); **intent caching** (confidence scoring + fallback) — the showpiece.
 - **Second layer (only if time):** complexity classifier + cost-aware router + multi-provider backends.
-- **Stubs (NoOp default):** billing, quality checker, escalation.
+- **Deferred (not in the code):** billing, quality checker, escalation.
 - **Explicitly OUT:** Kafka / real-time feature pipeline, A/B testing, multi-tenancy, tool registry, the "become an AI provider" billing/business layer. (These are in the old .NET roadmap — that strategy is superseded. Do not re-introduce them.)
 - **`src/eshop/` is a demo app, not part of the gateway:** it may hold business logic and its own loose-dict tool menu. The gateway's rules (no business logic, no loose dicts crossing seams except the named exceptions) bind `src/gateway/` only.
 
