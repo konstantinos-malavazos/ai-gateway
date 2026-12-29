@@ -1,7 +1,7 @@
 """A trivial :class:`ModelBackend` that echoes the prompt back.
 
-Useful as a placeholder backend and as a sanity check for the routing path before any real
-provider (via ``httpx``) is wired in. Stub only in the harness slice.
+An unimplemented placeholder from the first slice: ``complete`` raises. It is not wired into the
+app; the real backend is :mod:`gateway.adapters.backends.openai_compat`.
 """
 
 from __future__ import annotations

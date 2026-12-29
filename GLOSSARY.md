@@ -1,6 +1,6 @@
 # Glossary
 
-Domain vocabulary for the ai-gateway. Definitions are load-bearing: two terms below are the thesis of Slice 3 expressed as data instead of argument. See `DECISIONS.md` and `SLICE3_PRD.md` for the full treatment.
+Domain vocabulary for the ai-gateway. Definitions are load-bearing: two terms below are the thesis of Slice 3 expressed as data instead of argument. See `DECISIONS.md` for the full treatment.
 
 ---
 
@@ -16,6 +16,7 @@ Domain vocabulary for the ai-gateway. Definitions are load-bearing: two terms be
 | **Value-independent** | A cached answer that never used a parameter (params empty) — reusable across any value or phrasing (a return-policy answer). Serves on cheap signals, no model call | intent | "The answer ignored the value" — the reuse win the lower tiers can't take |
 | **Action (tool-call reply)** | A reply where the model **called a tool** rather than answering in text — it reflects live, mutable external state (an order DB), so it is **never cached** (D43–D45) | live | Tool output is a one-time live event, not reusable static knowledge — detected from the reply, never a request flag or verb |
 | **Question (text reply)** | A reply that is **plain text** — reusable static knowledge, so it is **cacheable** through the three tiers | exact/semantic/intent | The complement of an action: text answers reuse, tool calls do not |
+| **History-carrying request** | A request that includes prior conversation turns. It is **never looked up and never stored** (D56) | live | "Is it refundable?" means different things in different chats, so the prompt alone is not a safe key |
 
 ---
 

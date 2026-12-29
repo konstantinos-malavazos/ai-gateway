@@ -3,7 +3,7 @@
 Each case is (cached_entry, new_question, expected_verdict).
 
 The set is deliberately adversarial — it is designed to stress the failure modes that a naive
-cosine-threshold baseline produces (see SLICE3_PRD.md):
+cosine-threshold baseline produces (see DECISIONS.md D30):
 
   SURFACE-CLOSE, ANSWER-DIFFERENT: The two prompts score ~0.97 cosine because they differ by
   only one token (the parameter). The cached answer is bound to that token → a cosine-only

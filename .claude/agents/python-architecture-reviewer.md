@@ -32,7 +32,7 @@ Read the diff plus the criteria below. You see the result, not the reasoning tha
 
 3. **Typing discipline.** Type hints everywhere; would this pass `mypy --strict`? No stray `Any`, no untyped `dict` crossing a boundary. Pydantic models at the API and domain boundaries.
 
-4. **Protocols only at the seams.** `EmbeddingProvider`, `CacheRepository`, `ModelBackend`, `ModelRouter`, `ComplexityClassifier` (+ NoOp billing/quality). Not one Protocol per concrete class.
+4. **Protocols only at the seams.** `EmbeddingProvider`, `CacheRepository`, `ModelBackend`, `ModelRouter`, `ComplexityClassifier`, `IntentExtractor`, `IntentRepository`, `Verifier` (eight; billing/quality are deferred and must not appear without a caller, D7). Not one Protocol per concrete class.
 
 5. **Scope.** Nothing implemented outside the current slice. Watch specifically for re-introduced out-of-scope features from the old roadmap (multi-tenancy, tool registry, billing business layer, Kafka, A/B).
 

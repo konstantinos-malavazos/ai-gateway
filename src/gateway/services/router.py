@@ -1,7 +1,7 @@
 """Model routing — a concrete :class:`ModelRouter`.
 
 Maps an assessed :class:`Complexity` to the cheapest backend that can serve it. Constructed with
-the backends it may choose from. Stub only in the harness slice.
+the backends it may choose from. The lookup is real, but every tier maps to one backend today (D18).
 """
 
 from __future__ import annotations
