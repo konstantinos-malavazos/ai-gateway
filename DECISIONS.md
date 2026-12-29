@@ -300,3 +300,15 @@ standalone FAQ questions mid-conversation. The honest fix is a context-dependenc
 surface-proxy trap again.
 **Cost to reverse:** low — the guard only prevents writes, so removing it restores today's
 behavior with no data migration.
+
+### D57 — Rows of one intent are siblings, not rivals (closes F8 and F11, amends D26 and D32)
+The intent store holds one row per question asked, so "hello" and "goodbye" both sit under `translate {str} to spanish` with identical embeddings. Three changes follow:
+1. **Gate:** candidates whose canonical form equals the incoming one are the same intent for certain. The margin check is skipped for them, and the row stored for the incoming value is preferred. A fuzzy match (a rewording) still needs the margin.
+2. **Search:** it takes the whole `ExtractedIntent` and always includes the row stored for exactly that question, on top of the 5 nearest. A hash index on `canonical_prompt` keeps that lookup cheap.
+3. **Values are compared in order**, not as a set: "7 minus 8" is not "8 minus 7". This replaces D32's "normalised sets".
+
+**Why not F8's first proposal** (margin only against *different* canonical forms, even for rewordings): the search returns 5 rows, so 5 siblings can hide a close rival, and the gate would then serve without seeing it. Requiring an identical form errs towards an extra model call. Known cost: a rewording of a question that has two or more stored rows still goes to the model the first time.
+**Behaviour change:** a *new* value ("cat") with two rows stored now reaches the judge, as it always did with one row. Before, the zero margin refused it by accident.
+**Rejected:** a second `ORDER BY` key on the vector query. It disables the HNSW index (F8).
+**Existing databases:** `db/init.sql` runs only on first start. Without the new index the lookup still works, just slower; run the `CREATE INDEX` line by hand to add it.
+**Cost to reverse:** low — gate and query logic plus one index; no stored data changes.

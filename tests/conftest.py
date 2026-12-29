@@ -151,7 +151,7 @@ class FakeIntentRepository:
         self._candidates = candidates or []
 
     async def search(
-        self, embedding: Embedding, threshold: float, limit: int = 5
+        self, embedding: Embedding, intent: ExtractedIntent, threshold: float, limit: int = 5
     ) -> list[IntentCandidate]:
         return self._candidates[:limit]
 

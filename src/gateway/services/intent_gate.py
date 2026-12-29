@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 
-from gateway.domain.models import IntentCandidate
+from gateway.domain.models import ExtractedIntent, IntentCandidate
 from gateway.domain.ports import Verifier
 
 
@@ -61,33 +61,47 @@ class IntentGate:
         self._verify_pass = verify_pass_threshold
 
     async def evaluate(
-        self, question: str, new_parameters: list[str], candidates: list[IntentCandidate]
+        self, question: str, intent: ExtractedIntent, candidates: list[IntentCandidate]
     ) -> GateVerdict:
         """Decide whether to serve the best candidate for ``question``.
 
-        ``new_parameters`` are the parameters extracted from the *incoming* request; the binding
-        risk is judged by comparing them against the cached candidate's stored parameters (D32).
+        ``intent`` is what the extractor made of the *incoming* request. Its canonical form tells
+        whether a candidate is the very same intent (D57); its parameters are compared against the
+        candidate's stored ones to judge binding risk (D32).
         """
         if not candidates:
             return GateVerdict(serve=False)
 
-        best = candidates[0]
+        new_params = _normalise(intent.parameters)
+
+        # Rows whose canonical form equals the incoming one are the same intent, stored for
+        # different values ("hello" and "goodbye"). Prefer the row for this value (D57).
+        same_intent = [c for c in candidates if c.canonical_prompt == intent.canonical]
+        if same_intent:
+            best = next(
+                (c for c in same_intent if _normalise(c.parameters) == new_params), same_intent[0]
+            )
+        else:
+            best = candidates[0]
 
         # --- Cheap signal 1: staleness ---
         if best.age_seconds > self._staleness_max:
             return GateVerdict(serve=False)
 
         # --- Cheap signal 2: top1–top2 margin ---
-        margin = (best.similarity - candidates[1].similarity) if len(candidates) > 1 else 1.0
-        if margin < self._margin_min:
-            return GateVerdict(serve=False)
+        # Only a fuzzy match can be ambiguous. An identical canonical form is certainly the same
+        # intent, and its sibling rows tie with it, so a margin there would always read 0 (F8).
+        if not same_intent and len(candidates) > 1:
+            margin = best.similarity - candidates[1].similarity
+            if margin < self._margin_min:
+                return GateVerdict(serve=False)
 
         # --- Parameter relationship (D32). Binding risk is a property of the *cached* answer. ---
         cached_params = _normalise(best.parameters)
         if not cached_params:
             # Value-independent: the cached answer never used a parameter → reusable across values.
             return GateVerdict(serve=True, candidate=best)
-        if cached_params == _normalise(new_parameters):
+        if cached_params == new_params:
             # Same value: the answer was generated for this exact input → safe to serve.
             return GateVerdict(serve=True, candidate=best)
 
@@ -103,9 +117,13 @@ class IntentGate:
         return GateVerdict(serve=serve, confidence=verify_score, candidate=best if serve else None)
 
 
-def _normalise(parameters: list[str]) -> frozenset[str]:
-    """Order-independent, case/whitespace-insensitive view of a parameter list (D32)."""
-    return frozenset(p.strip().lower() for p in parameters)
+def _normalise(parameters: list[str]) -> tuple[str, ...]:
+    """Case/whitespace-insensitive view of a parameter list (D32).
+
+    Order matters: "7 minus 8" and "8 minus 7" hold the same values but are different questions
+    (F11).
+    """
+    return tuple(p.strip().lower() for p in parameters)
 
 
 def _answer_echoes_param(candidate: IntentCandidate) -> bool:

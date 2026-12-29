@@ -99,8 +99,14 @@ class IntentRepository(Protocol):
     """
 
     async def search(
-        self, embedding: Embedding, threshold: float, limit: int = 5
-    ) -> list[IntentCandidate]: ...
+        self, embedding: Embedding, intent: ExtractedIntent, threshold: float, limit: int = 5
+    ) -> list[IntentCandidate]:
+        """Return the ``limit`` nearest candidates, most similar first.
+
+        Rows of one intent all tie on similarity, so ``limit`` can cut off the one that answers
+        this question. The row stored for exactly ``intent`` is therefore always included (D57).
+        """
+        ...
 
     async def store(self, entry: IntentEntry) -> None: ...
 

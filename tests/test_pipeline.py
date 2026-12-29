@@ -14,8 +14,10 @@ from gateway.domain.models import (
     ServedCompletion,
     ToolCall,
 )
+from gateway.domain.ports import IntentExtractor
 from gateway.services.cache_service import CacheService
 from gateway.services.classifier import HeuristicClassifier
+from gateway.services.intent_extractor import RegexIntentExtractor
 from gateway.services.intent_gate import IntentGate
 from gateway.services.pipeline import RequestPipeline
 from gateway.services.router import CostAwareRouter
@@ -34,7 +36,7 @@ def _make_pipeline(
     repository: FakeCacheRepository,
     backend: FakeModelBackend,
     *,
-    extractor: FakeIntentExtractor | None = None,
+    extractor: IntentExtractor | None = None,
     intent_repo: FakeIntentRepository | None = None,
     verifier: FakeVerifier | None = None,
     verifier_score: float = 0.0,
@@ -123,8 +125,10 @@ def _make_candidate(
     parameters: list[str] | None = None,
     similarity: float = 0.95,
     age_seconds: float = 100.0,
+    canonical_prompt: str = "stored intent",
 ) -> IntentCandidate:
     return IntentCandidate(
+        canonical_prompt=canonical_prompt,
         response=response,
         model_used="fake",
         similarity=similarity,
@@ -239,6 +243,30 @@ async def test_intent_value_mismatch_serves_with_verifier_score() -> None:
     assert result.confidence == 0.9  # exact: the Verifier's score, untouched (D34)
     assert backend.calls == 0
     assert verifier.calls == 1
+
+
+async def test_intent_repeat_is_served_after_another_value_was_stored() -> None:
+    """F8 regression: hello, goodbye, then hello again is served from the intent tier.
+
+    Uses the real extractor, so the canonical form it produces is what the gate compares.
+    """
+    backend = FakeModelBackend()
+    canonical = "translate {str} to spanish"
+    goodbye = _make_candidate("Adiós.", ["goodbye"], similarity=1.0, canonical_prompt=canonical)
+    hello = _make_candidate("Hola.", ["hello"], similarity=1.0, canonical_prompt=canonical)
+    pipeline = _make_pipeline(
+        FakeEmbeddingProvider(),
+        FakeCacheRepository(similarity=0.0),
+        backend,
+        extractor=RegexIntentExtractor(),
+        intent_repo=FakeIntentRepository(candidates=[goodbye, hello]),
+    )
+
+    result = await pipeline.process(CompletionRequest(prompt="Translate 'hello' to Spanish"))
+
+    assert result.tier == CacheTier.INTENT
+    assert result.text == "Hola."
+    assert backend.calls == 0
 
 
 async def test_intent_bound_answer_falls_through_to_live() -> None:

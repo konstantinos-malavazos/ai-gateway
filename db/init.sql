@@ -37,3 +37,8 @@ CREATE TABLE IF NOT EXISTS intent_entries (
 -- HNSW cosine index for the stripped-prompt vectors (same opclass as cache_entries, D3).
 CREATE INDEX IF NOT EXISTS intent_entries_embedding_hnsw
     ON intent_entries USING hnsw (embedding vector_cosine_ops);
+
+-- Finds the row stored for one exact question among many rows of the same intent (DECISIONS D57).
+-- Hash, not btree: a btree entry is capped at about 2700 bytes, which a long prompt would exceed.
+CREATE INDEX IF NOT EXISTS intent_entries_canonical_hash
+    ON intent_entries USING hash (canonical_prompt);

@@ -10,7 +10,7 @@ pair), so the offline run reproduces the real contrast without loading the model
 from __future__ import annotations
 
 import pytest
-from evals.run_eval import run_eval
+from evals.run_eval import run_eval, run_multi_row_eval
 
 
 @pytest.mark.asyncio
@@ -53,3 +53,10 @@ async def test_gate_serves_surface_distant_cases() -> None:
     assert gate_false_refuses == [], (
         f"Gate refused serve-able cases: {', '.join(r.case_id for r in gate_false_refuses)}"
     )
+
+
+@pytest.mark.asyncio
+async def test_gate_serves_the_right_row_when_several_are_stored() -> None:
+    """With several rows stored, the gate serves the row for this question or none (F8, F11)."""
+    wrong = [r for r in await run_multi_row_eval() if not r.correct]
+    assert wrong == []

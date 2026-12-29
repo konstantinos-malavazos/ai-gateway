@@ -143,9 +143,11 @@ class IntentCandidate(BaseModel):
 
     ``parameters`` comes from the stored column — the values that were in the
     prompt when the answer was originally generated, needed by the gate's
-    binding check (D25).
+    binding check (D25). ``canonical_prompt`` lets the gate tell "same intent, other
+    value" apart from "a different intent that is also close" (D57).
     """
 
+    canonical_prompt: str
     response: str
     model_used: str
     similarity: float = Field(ge=0.0, le=1.0)

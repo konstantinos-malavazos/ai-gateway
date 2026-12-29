@@ -12,21 +12,36 @@ from __future__ import annotations
 from pgvector import Vector
 from psycopg_pool import AsyncConnectionPool
 
-from gateway.domain.models import Embedding, IntentCandidate, IntentEntry
+from gateway.domain.models import Embedding, ExtractedIntent, IntentCandidate, IntentEntry
 
 # Ranked candidates within the cosine threshold, including age (seconds since stored) and the
 # parameters column the gate's binding check reads. LIMIT is passed at query time.
+#
+# Rows of one intent have identical embeddings, so once more than LIMIT values are stored, the
+# nearest rows alone can miss the one for the incoming value. ``same_question`` fetches it directly
+# (D57). It is a separate lookup because any second ORDER BY key on ``nearest`` makes Postgres drop
+# the HNSW index and scan the table.
 _SEARCH_SQL = """
+    WITH same_question AS (
+        SELECT * FROM intent_entries
+        WHERE canonical_prompt = %(canonical)s AND parameters = %(parameters)s::text[]
+        ORDER BY created_at DESC
+        LIMIT 1
+    ), nearest AS (
+        SELECT * FROM intent_entries
+        WHERE 1 - (embedding <=> %(query)s) >= %(threshold)s
+        ORDER BY embedding <=> %(query)s
+        LIMIT %(limit)s
+    )
     SELECT
+        canonical_prompt,
         response,
         model_used,
-        1 - (embedding <=> %s) AS similarity,
+        1 - (embedding <=> %(query)s) AS similarity,
         EXTRACT(EPOCH FROM (now() - created_at)) AS age_seconds,
         parameters
-    FROM intent_entries
-    WHERE 1 - (embedding <=> %s) >= %s
-    ORDER BY embedding <=> %s
-    LIMIT %s
+    FROM (SELECT * FROM same_question UNION SELECT * FROM nearest) AS candidates
+    ORDER BY similarity DESC, created_at DESC
 """
 
 _STORE_SQL = """
@@ -47,20 +62,32 @@ class PgVectorIntentRepository:
         self._pool = pool
 
     async def search(
-        self, embedding: Embedding, threshold: float, limit: int = 5
+        self, embedding: Embedding, intent: ExtractedIntent, threshold: float, limit: int = 5
     ) -> list[IntentCandidate]:
-        """Return ranked candidates whose stripped-prompt cosine clears ``threshold``."""
-        query = Vector(embedding)
+        """Return ranked candidates whose stripped-prompt cosine clears ``threshold``.
+
+        The row stored for this exact ``intent`` is always included, on top of ``limit`` (D57).
+        """
         async with self._pool.connection() as conn, conn.cursor() as cur:
-            await cur.execute(_SEARCH_SQL, (query, query, threshold, query, limit))
+            await cur.execute(
+                _SEARCH_SQL,
+                {
+                    "canonical": intent.canonical,
+                    "parameters": intent.parameters,
+                    "query": Vector(embedding),
+                    "threshold": threshold,
+                    "limit": limit,
+                },
+            )
             rows = await cur.fetchall()
         return [
             IntentCandidate(
-                response=row[0],
-                model_used=row[1],
-                similarity=float(row[2]),
-                age_seconds=float(row[3]),
-                parameters=list(row[4]) if row[4] else [],
+                canonical_prompt=row[0],
+                response=row[1],
+                model_used=row[2],
+                similarity=float(row[3]),
+                age_seconds=float(row[4]),
+                parameters=list(row[5]) if row[5] else [],
             )
             for row in rows
         ]
