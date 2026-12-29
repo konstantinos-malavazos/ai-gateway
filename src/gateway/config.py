@@ -56,7 +56,7 @@ class Settings(BaseSettings):
     # staleness_max_seconds: entries older than this are always refused.
     intent_staleness_max_seconds: float = Field(default=86400.0, gt=0.0)  # 24 h default
     # verify_pass_threshold: Verifier score required to serve (precision-biased). The Verifier fires
-    # on a value or wording mismatch (D32, D58), not a confidence band — the retired band lived here (D33).
+    # on a value or wording mismatch (D32, D58), not a confidence band (retired, D33).
     intent_verify_pass_threshold: float = Field(default=0.80, ge=0.0, le=1.0)
 
     # --- Intent prune sweep cadence (D40). The prune *age* reuses intent_staleness_max_seconds ---
