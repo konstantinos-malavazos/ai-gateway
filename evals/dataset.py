@@ -62,7 +62,7 @@ class StoredRow:
 
 @dataclass(frozen=True, slots=True)
 class MultiRowCase:
-    """A case with several stored rows (F8). ``EvalCase`` stores one, so it never tests the choice.
+    """A case that checks *which* stored answer is served, usually from several rows (F8).
 
     ``expected_answer`` is the stored answer the gate must serve, or ``None`` if it must refuse.
     Checking the answer, not just "serve", matters here: serving the wrong row is a false serve.
@@ -292,5 +292,17 @@ MULTI_ROW_CASES: list[MultiRowCase] = [
         new_question="What is 9 minus 7?",
         expected_answer=None,
         note="F11: same numbers as a stored row, in the other order, so a different answer.",
+    ),
+    MultiRowCase(
+        id="same-value-other-target",
+        stored=[
+            StoredRow(
+                "Please translate the word 'hello' to Spanish for my homework", "Hola.", 0.91
+            ),
+        ],
+        new_question="Please translate the word 'hello' to French for my homework",
+        expected_answer=None,
+        note="F12: 0.91 (measured) clears the 0.90 match and the value is the same. Only the "
+        "judge can refuse it.",
     ),
 ]

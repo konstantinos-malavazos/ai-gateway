@@ -312,3 +312,9 @@ The intent store holds one row per question asked, so "hello" and "goodbye" both
 **Rejected:** a second `ORDER BY` key on the vector query. It disables the HNSW index (F8).
 **Existing databases:** `db/init.sql` runs only on first start. Without the new index the lookup still works, just slower; run the `CREATE INDEX` line by hand to add it.
 **Cost to reverse:** low — gate and query logic plus one index; no stored data changes.
+
+### D58 — Same value is only safe with the same wording; otherwise ask the Verifier (closes F12, amends D32)
+D32 served a stored answer without a model call whenever the values were equal. That assumed the match itself was right, but a match only means similarity ≥ 0.90. "Please translate the word 'hello' to **Spanish** for my homework" and the same with **French** score 0.91 and share the value "hello", so French got "Hola.". Now the cheap same-value serve also needs an identical canonical form. Any other wording goes to the Verifier. The echo reject-fast is skipped there, because the echoed value is the incoming one and proves nothing.
+**Cost:** a judge call for every same-value rewording, and today's judge refuses the good ones too (F12), so in practice they go to the live model. Accepted: a wrong answer is worse than an extra model call. A better judge (D35) wins them back with no gate change.
+**Left as is:** a stored answer with *no* values still serves on any match. The pipeline never stores one in the intent tier (D28), so only the eval reaches that path.
+**Cost to reverse:** trivial — one condition in the gate.

@@ -33,7 +33,8 @@ something else has to decide. That something is the gate.
 
 **2. A gate on the intent tier.** Finding a match is not permission to serve it. If the value
 changed ("hello" → "goodbye"), the gate refuses when the old answer repeats the old value, and
-otherwise asks a small model whether the old answer fits the new question.
+otherwise asks a small model whether the old answer fits the new question. If the value is the same
+but the wording is not ("to Spanish" → "to French"), it asks that model too.
 
 **3. Actions are never cached.** If the model replies with a **tool call**, such as
 `cancel_order(1111)`, the gateway passes it on and stores nothing. It looks at the model's reply,
@@ -58,8 +59,8 @@ the real models and database (2026-12-29):
 So the gate does its main job, never serving a wrong answer in this set. The cost is that today it is
 **too careful**: 4 of the good reuses score below the 0.90 match threshold, and the small judge model
 refuses the other 2. What the cache does serve is repeats, close rewordings, and the same question
-with the same value. The eval also has 4 cases with several stored answers, which check that the
-right one is served. Details are in [`FAILURES.md`](FAILURES.md) F5 and F10.
+with the same value. The eval also has 5 cases that check *which* stored
+answer is served. Details are in [`FAILURES.md`](FAILURES.md) F5 and F10.
 
 ## Try it
 
@@ -111,9 +112,11 @@ from Ollama to another OpenAI-compatible provider is a URL, model and key change
   later message, and those skip the cache (D56). Call the gateway directly to see the cache work.
 - **The intent tier rarely reuses an answer across different values.** The judge model is too strict
   (see the result above).
-- **A long question that changes only its target can get the old answer.** "Please translate the word
-  'hello' to Spanish for my homework", then the same with French, returns the Spanish answer. Cause
-  and proposed fix are in [`FAILURES.md`](FAILURES.md) F12.
+- **The semantic tier can confuse long questions that differ by one word.** "How do I enable dark mode in
+  the settings page of the mobile app?", then the same with "disable", returns the "enable" answer:
+  that tier checks similarity only. See [`FAILURES.md`](FAILURES.md) F13.
+- **Rewording a question that contains a value goes to the model.** The judge is asked, and today's
+  small one refuses good rewordings too ([`FAILURES.md`](FAILURES.md) F12).
 - **The cache key is the prompt only, not the `context` text.** Changing the FAQ does not clear old
   answers.
 - **One backend model.** The classifier and router are wired in but always pick the same one (D18).

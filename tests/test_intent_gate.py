@@ -77,6 +77,9 @@ async def test_low_margin_refuses() -> None:
 # ---------------------------------------------------------------------------
 
 
+_ORDER = "where is order {id}?"
+
+
 async def test_value_independent_answer_serves_without_verifier() -> None:
     # Paramless cached answer → reusable across any value; serves on cheap signals alone.
     v = FakeVerifier(score=0.95)
@@ -93,9 +96,13 @@ async def test_value_independent_answer_serves_without_verifier() -> None:
 async def test_same_value_serves_without_verifier() -> None:
     # Cached parameters == incoming parameters → the answer was generated for this exact input.
     v = FakeVerifier(score=0.0)
-    top1 = _candidate(response="Order status: shipped.", parameters=["1111"], similarity=0.99)
+    top1 = _candidate(
+        response="Order status: shipped.", parameters=["1111"], canonical_prompt=_ORDER
+    )
     top2 = _candidate(similarity=0.80)
-    verdict = await _gate(v).evaluate("Where is order 1111?", _intent(["1111"]), [top1, top2])
+    verdict = await _gate(v).evaluate(
+        "Where is order 1111?", _intent(["1111"], _ORDER), [top1, top2]
+    )
     assert verdict.serve is True
     assert verdict.confidence is None
     assert v.calls == 0
@@ -104,9 +111,11 @@ async def test_same_value_serves_without_verifier() -> None:
 async def test_same_value_serves_ignoring_case_and_whitespace() -> None:
     # Parameter comparison is normalised (set, lowercased, stripped) — D32.
     v = FakeVerifier(score=0.0)
-    top1 = _candidate(response="Delivered.", parameters=["ORD-500"], similarity=0.99)
+    top1 = _candidate(response="Delivered.", parameters=["ORD-500"], canonical_prompt=_ORDER)
     top2 = _candidate(similarity=0.80)
-    verdict = await _gate(v).evaluate("status of ord-500?", _intent([" ord-500 "]), [top1, top2])
+    verdict = await _gate(v).evaluate(
+        "status of ord-500?", _intent([" ord-500 "], _ORDER), [top1, top2]
+    )
     assert verdict.serve is True
     assert v.calls == 0
 
@@ -219,6 +228,32 @@ async def test_swapped_values_are_not_the_same_value() -> None:
         "What is 8 minus 7?", _intent(["8", "7"], canonical), [stored]
     )
     assert verdict.serve is False
+    assert v.calls == 1
+
+
+async def test_same_value_in_other_wording_asks_the_verifier_and_refuses() -> None:
+    # F12: close enough to match, and "hello" is the same, but the question is a different one.
+    v = FakeVerifier(score=0.10)
+    spanish = _candidate("Hola.", ["hello"], similarity=0.91, canonical_prompt=_SPANISH)
+    verdict = await _gate(v).evaluate(
+        "Translate 'hello' to French", _intent(["hello"], _FRENCH), [spanish]
+    )
+    assert verdict.serve is False
+    assert verdict.confidence == 0.10
+    assert v.calls == 1
+
+
+async def test_same_value_rewording_serves_on_high_verify_despite_an_echo() -> None:
+    # The echoed value is also the incoming one, so it must not trigger the reject-fast.
+    v = FakeVerifier(score=0.95)
+    stored = _candidate("'Hello' is 'Hola'.", ["hello"], similarity=0.96, canonical_prompt=_SPANISH)
+    verdict = await _gate(v).evaluate(
+        "Translate 'hello' into Spanish",
+        _intent(["hello"], "translate {str} into spanish"),
+        [stored],
+    )
+    assert verdict.serve is True
+    assert verdict.confidence == 0.95
     assert v.calls == 1
 
 
