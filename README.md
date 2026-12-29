@@ -8,16 +8,18 @@ throughout · `mypy --strict`. A learning and portfolio project, built with Clau
 
 ## The problem
 
-A normal semantic cache reuses an answer when two prompts look similar. Similar is not the same as
-correct:
+A semantic cache reuses an answer when two prompts look similar. Similar is not the same as correct.
+These are real scores from the embedding model used here (`bge-small-en-v1.5`):
 
-| Already answered | New prompt | Similar? | Reuse the answer? |
-|---|---|---|---|
-| "What is your return policy?" | "what is your RETURN policy?" | yes | **Yes**, same question |
-| "Translate 'hello' to Spanish" → "Hola." | "Translate 'goodbye' to Spanish" | very | **No**, wrong translation |
-| "cancel order 1111" → done | "cancel order 2222" | very | **Never**, nothing would be cancelled |
+| Already answered | New prompt | Whole prompt | Values removed | Reuse? |
+|---|---|---|---|---|
+| "Return policy for order #1111?" | "Return policy for order #2222?" | 0.91 | 1.00 | **Yes**, same policy |
+| "What is the balance on account ACC-9001?" | "... account ACC-9002?" | 0.96 | 1.00 | **No**, wrong account |
+| "Translate 'hello' to Spanish." | "Translate 'goodbye' to Spanish." | 0.86 | 1.00 | **No**, wrong word |
 
-This gateway handles all three rows.
+The pair that is safe to reuse scores *lower* than the account pair, which is not. So no threshold
+gets both right. Removing the values finds more matches, but then every row looks identical, and
+something else has to decide. That something is the gate.
 
 ## What it does
 
@@ -43,18 +45,20 @@ model.
 
 ## The result
 
-`uv run python -m evals.run_eval` runs 14 hand-labelled cases, 8 of which must not be reused:
+`uv run python -m evals.run_eval` tests the gate on 14 hand-labelled cases: 8 where reuse would be
+wrong and 6 where it would be right. The second row is a separate run through the whole gateway with
+the real models and database (2026-12-29):
 
-| | Wrong answers served | Good reuses refused |
+| | Wrong answers served (of 8) | Good reuses served (of 6) |
 |---|---|---|
-| Similarity only (serve at 0.97 or above) | **8** | 4 |
-| This gateway's gate | **0** | 0 |
+| Gate logic, with scripted judge scores | **0** | 6 |
+| Whole gateway, real `bge-small` and `gemma3:1b` | **0** | 0 |
+| No gate: serve any intent match at 0.97 or above | 8 | 2 |
 
-What this does and does not prove: the eval runs offline, so similarities and the small model's
-scores are fixed by hand. It shows that the gate makes the right decision *given* a good judge.
-With the real judge (`gemma3:1b`), a separate check covered the 6 cases that reach it: it refused
-all 4 wrong reuses, but also refused both good ones. So it errs on the safe side: an extra model
-call, not a wrong answer. Scores are in [`FAILURES.md`](FAILURES.md) F5.
+So the gate does its main job, never serving a wrong answer in this set. The cost is that today it is
+**too careful**: 4 of the good reuses score below the 0.90 match threshold, and the small judge model
+refuses the other 2. What the cache does serve is repeats, close rewordings, and the same question
+with the same value. Details are in [`FAILURES.md`](FAILURES.md) F5 and F10.
 
 ## Try it
 
@@ -64,7 +68,7 @@ You need **Docker** and **uv** (uv installs Python for you).
 docker compose up -d --wait db    # Postgres 18 + pgvector
 uv sync                           # Python 3.13 + locked dependencies
 uv run pytest                     # tests
-uv run python -m evals.run_eval   # the table above, no model needed
+uv run python -m evals.run_eval   # the gate-logic row above, no model needed
 ```
 
 To chat with it you also need [Ollama](https://ollama.com/download), which runs the models locally
@@ -104,6 +108,8 @@ from Ollama to another OpenAI-compatible provider is a URL, model and key change
 
 - **The eshop only benefits from the cache on its first message.** It sends its history with every
   later message, and those skip the cache (D56). Call the gateway directly to see the cache work.
+- **The intent tier rarely reuses an answer across different values.** The judge model is too strict
+  (see the result above).
 - **The intent tier stops serving a question once two versions of it are stored.** After both
   "hello" and "goodbye" are stored, asking for "hello" again goes to the model. Safe, but a missed
   saving. Cause and fix are in [`FAILURES.md`](FAILURES.md) F8.

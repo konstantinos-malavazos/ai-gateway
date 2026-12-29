@@ -71,6 +71,16 @@ Running taxonomy of where an agent, skill, or generated step produced bad output
 **Root cause:** nothing in the slice workflow requires the README, `CLAUDE.md` and `.claude/` to change with the code. The README also claimed the eshop's repeat questions come from the cache, which stopped being true when D56 made requests with history skip it.
 **Fix:** corrected against the code. **Lesson:** when a slice changes behaviour, re-run the README's own examples, not only the tests.
 
+### F10 — The eval's labelled similarities were never checked against the real embedder
+**Surfaced:** 2026-12-29, measuring all 14 eval cases with `bge-small-en-v1.5` while testing the demo script.
+**What was wrong:** the dataset labels the 8 "must refuse" pairs 0.97–0.98 and says to confirm against a live embedder. Nobody had. Measured:
+- Values stripped (what the intent tier compares): **1.00** for all 8. The headline "similarity alone serves 8 wrong answers" holds for intent matches.
+- Whole prompt (what an ordinary semantic cache compares): **0.58–0.96**. At 0.97 it would wrongly serve **none**, and at our 0.95 one (`account-balance-1`, 0.958). So "any semantic cache gets these wrong" would be an overclaim.
+- The stronger argument: the safe `return-policy-order` pair scores 0.912, below the unsafe `account-balance-1` at 0.958. No whole-prompt threshold separates them.
+**Whole gateway, real models and Postgres, one pair at a time:** 0 of 8 wrong answers served, and **0 of 6** good reuses. Four good pairs score 0.73–0.88, under the 0.90 match threshold, so the gate never sees them. `gemma3:1b` refused the other two. Its scores in this run: transforms 0.00 / 0.00 / 0.00 / 0.50, good reuses 0.00 / 0.10. They differ from June's (F5) but lead to the same decisions.
+**Lesson:** a number labelled "what the real model gives" is a guess until it is measured. Publish the end-to-end result next to the logic-only one.
+**Next (not built):** put the measured values in the dataset, and find a judge tuned for this task (D35).
+
 ### Future Enhancements
 **Future (D51):** 
 FAQ/policy context is fed as plain text for now. Real version = RAG — app retrieves relevant context from its own DB/file/vector store and fills the context field. App-side feature, gateway unchanged (the context seam already exists). Parked, not forgotten.

@@ -7,7 +7,7 @@ The *why* behind choices lives in `DECISIONS.md`; agent/flow failures in `FAILUR
 
 Slices 1–7 are done. The gateway serves `POST /v1/chat` through a three-tier cache (exact → semantic → intent), never caches a tool call (D45), and skips the cache for any request that carries conversation history (D56). The eshop demo app calls it over HTTP and executes the tool the model picks. 82 tests; the ones that need Postgres or running servers skip when those are down. The classifier and router are wired but always pick the one backend (D18).
 
-Two known limits, both safe (an extra model call, never a wrong answer): the eshop only reaches the cache on its first message (D56), and the intent tier stops serving a question once two rows with the same stripped form are stored (`FAILURES.md` F8).
+Three known limits, all safe (an extra model call, not a wrong answer): the eshop only reaches the cache on its first message (D56); with the real judge model the intent tier served none of the eval's 6 good reuses (F10); and the intent tier stops serving a question once two rows with the same stripped form are stored (`FAILURES.md` F8).
 
 ## Milestones
 

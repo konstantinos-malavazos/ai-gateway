@@ -5,8 +5,8 @@ Each case is (cached_entry, new_question, expected_verdict).
 The set is deliberately adversarial — it is designed to stress the failure modes that a naive
 cosine-threshold baseline produces (see DECISIONS.md D30):
 
-  SURFACE-CLOSE, ANSWER-DIFFERENT: The two prompts score ~0.97 cosine because they differ by
-  only one token (the parameter). The cached answer is bound to that token → a cosine-only
+  SURFACE-CLOSE, ANSWER-DIFFERENT: The two prompts differ only by the parameter, so once it is
+  stripped they score 1.00 (labeled ~0.97 here, see F10). The cached answer is bound to that token → a cosine-only
   baseline would false-serve; the gate must refuse.
 
   SURFACE-DISTANT, ANSWER-SAME: The cached and new prompts are worded very differently, landing
@@ -27,10 +27,10 @@ class EvalCase:
 
     ``cosine`` is the similarity a real 384-dim embedder (bge-small) assigns the
     ``cached_question`` / ``new_question`` pair on the *stripped* canonical form. It is part of the
-    hand-labeled adversarial design, not computed offline: the surface-close cases score ~0.97+
-    (single-token difference), the surface-distant cases score low. It drives both the gate's
-    candidate similarity and the cosine-only baseline, so the offline harness reproduces the real
-    contrast without needing the model loaded. (Re-run against a live embedder to confirm.)
+    hand-labeled adversarial design, not computed offline. It drives both the gate's candidate
+    similarity and the cosine-only baseline, so the harness needs no model. Measured with the real
+    embedder (F10): the value-changed cases score 1.00 stripped (0.58-0.97 on the whole prompt);
+    the surface-distant cases score 0.73-0.88.
 
     ``new_parameters`` are the parameters the extractor pulls from ``new_question`` — what the gate
     compares against ``cached_parameters`` to decide value-independent / same-value / value-changed

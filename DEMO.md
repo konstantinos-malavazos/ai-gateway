@@ -26,11 +26,13 @@ uv run uvicorn eshop.app:app --port 8001
 the answer, where it came from and how long it took:
 
 ```powershell
-function ask($prompt) {
-  $body = @{ prompt = $prompt; context = "Answer in one short sentence. Returns: 30 days, unworn, tags on." } | ConvertTo-Json
+function ask($prompt, $context = "Answer in one short sentence.") {
+  $body = @{ prompt = $prompt; context = $context } | ConvertTo-Json
   $t = Measure-Command { $script:r = Invoke-RestMethod http://localhost:8000/v1/chat -Method Post -ContentType "application/json" -Body $body }
   "{0}`n  -> from: {1}, {2:N0} ms" -f $r.response, $r.tier, $t.TotalMilliseconds
 }
+
+$policy = "You are a shop assistant. Our return policy: 30 days, unworn, tags on. Answer in one short sentence."
 ```
 
 **Before every take**, empty the cache, and restart terminal 2 so the orders and the chat history
@@ -43,21 +45,22 @@ ask "Say hi"
 ```
 
 `from: live` means the model was called. Anything else came from the cache. The model's wording will
-vary; the `from:` value is what matters.
+vary; the `from:` value is what matters. Accents, as in "Adiós", can look wrong in
+Windows PowerShell 5.1; PowerShell 7 shows them correctly.
 
 ## The recording
 
 ### 1. The problem (20 seconds)
 
-> "LLM calls are slow and cost money, so people cache them by similarity. But 'cancel order 1111' and
-> 'cancel order 2222' look almost the same, and reusing that answer would be a bug. My gateway knows
-> the difference."
+> "LLM calls are slow and cost money, so people reuse answers when two questions look similar. But
+> 'Translate hello' and 'Translate goodbye' are the same kind of question with different answers, and
+> 'cancel order 1111' must never be answered from memory. My gateway handles both."
 
 ### 2. A repeated question comes from the cache (30 seconds)
 
 ```powershell
-ask "What is your return policy?"       # from: live
-ask "what is your RETURN policy?"       # from: exact
+ask "What is your return policy?" $policy       # from: live
+ask "what is your RETURN policy?" $policy       # from: exact
 ```
 
 > "The first one called the model. The second didn't: same question, much faster."
@@ -72,7 +75,7 @@ ask "Translate 'goodbye' to Spanish"    # from: live   <- the important one
 
 > "The gateway removes the value and sees the same intent: translate something to Spanish. For
 > 'hello' again, it reuses the answer. For 'goodbye' it finds the same match, sees that the value
-> changed, and refuses to reuse 'Hola'. A cache that only checks similarity could get this wrong."
+> changed, and refuses to reuse 'Hola'. Matching alone would have said 'Hola'."
 
 Keep this order. Asking for "hello" again after "goodbye" goes to the model, which is a known limit
 (`FAILURES.md` F8).
@@ -107,30 +110,33 @@ If the small model answers with text instead of cancelling, restart terminal 2 a
 uv run python -m evals.run_eval
 ```
 
-> "Fourteen hand-labelled cases. Similarity alone serves eight wrong answers. My gate serves none.
-> This run uses scripted judge scores, so it tests the gate's logic, not the small model."
+> "Fourteen hand-labelled cases. Serving every intent match gives eight wrong answers. My gate gives
+> none. This run scripts the judge's scores, so it tests the gate's logic. With the real small model
+> it still serves nothing wrong, but it also turns down the good reuses. That is what I'd improve next."
 
-Say that last sentence. It is the first thing a careful interviewer will ask.
+Say the last part yourself. It is the first thing a careful interviewer will ask, and knowing it is
+better than being caught by it.
 
 ## Questions to expect
 
-- **Why not just raise the similarity threshold?** "Translate 'hello'" and "Translate 'goodbye'" stay
-  close however high you set it, while a real rewording can score lower. Similarity measures
-  distance, not correctness. (D26)
+- **Why not just pick a better similarity threshold?** The return policy for order 1111 and for 2222 is
+  the same answer, and those prompts score 0.91. The balances of two accounts are different answers,
+  and those score 0.96. The wrong pair scores higher, so no threshold works. (D26, F10)
 - **How do you know something is an action?** By the model's reply: a tool call is an action, text is
   an answer. No list of verbs. (D43)
-- **What is its weakest point?** The small judge model is too strict, so some safe reuses are
-  missed. And requests with chat history skip the cache completely. Both cost a model call, never a
+- **What is its weakest point?** The small judge model is too strict, so safe reuses across
+  different values are missed: 0 of 6 in the full run. And requests with chat history skip the cache completely. Both cost a model call, never a
   wrong answer. (D35, D56)
 
 ## macOS / Linux helper
 
-Needs `curl` and `jq`. All the other commands are the same, except the order check:
+Needs `curl` and `jq`. Write `"$policy"` with quotes. The other commands are the same, except the order check:
 `curl -s localhost:8001/orders/1111`.
 
 ```bash
+policy="You are a shop assistant. Our return policy: 30 days, unworn, tags on. Answer in one short sentence."
 ask() {
-  jq -n --arg p "$1" '{prompt: $p, context: "Answer in one short sentence. Returns: 30 days, unworn, tags on."}' |
+  jq -n --arg p "$1" --arg c "${2:-Answer in one short sentence.}" '{prompt: $p, context: $c}' |
     curl -s -w '\n%{time_total}' localhost:8000/v1/chat -H 'content-type: application/json' -d @- |
     jq -rs '"\(.[0].response)\n  -> from: \(.[0].tier), \(.[1] * 1000 | round) ms"'
 }
